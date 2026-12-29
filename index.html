@@ -86,6 +86,11 @@ button[disabled]{opacity:.5;cursor:not-allowed}
 #lock .x{background:none;border:0;color:#0b3a8f;margin-top:8px;font-size:13px}
 @media print{#lstatus,#lock{display:none!important}}
 
+#gpanel[hidden]{display:none}
+.stu{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:.4rem .65rem;margin-top:.55rem}
+.gstu summary{cursor:pointer;min-height:44px}.gstu summary b{overflow-wrap:anywhere}.grs{display:block;font-size:13px;opacity:.8}
+.gbloc{margin-top:.6rem;border:1px solid var(--line);border-radius:10px;padding:0 .55rem .2rem}.gbloc summary{padding:.6rem 0;font-weight:700}.gtot{font-weight:700;text-align:right;margin:.6rem 0 .3rem}
+.gh{margin:.6rem 0 0;font-size:13px;text-transform:uppercase;opacity:.75}.grow{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-top:.45rem}.grow span{flex:1}.grow select{width:6.5rem;min-height:44px}
 #lstatus{max-width:720px;margin:0 auto 1rem;border:1px solid #D3DCEE;border-radius:10px}
 </style>
 
@@ -147,6 +152,42 @@ button[disabled]{opacity:.5;cursor:not-allowed}
       <button class="warn" id="clearall" type="button">Tout effacer</button>
     </div>
   </section>
+
+  <div id="gpanel" class="wrap" hidden>
+    <section class="card">
+      <h2>Mes listes</h2>
+      <label class="f">Liste<select id="gcls"></select></label>
+      <div class="foot">
+        <button type="button" class="blue" id="gimport">Importer une liste (Word)</button>
+        <button type="button" id="gpastebtn">Coller les noms</button>
+        <button type="button" class="warn" id="gdel">Supprimer cette liste</button>
+      </div>
+      <input type="file" id="gfile" hidden>
+      <div id="gpaste" hidden>
+        <label class="f" style="margin-top:.7rem">Nom de la classe<input id="gnom" type="text" autocomplete="off" placeholder="6e A"></label>
+        <label class="f" style="margin-top:.5rem">Élèves (un par ligne)<textarea id="gtxt" rows="7" style="font:inherit;color:var(--fg);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:.65rem;width:100%"></textarea></label>
+        <div class="foot"><button type="button" class="primary" id="gadd">Ajouter cette liste</button></div>
+      </div>
+      <details style="margin-top:.9rem"><summary><b>En-tête de la fiche</b></summary>
+        <div class="ctl" style="margin-top:.6rem">
+          <label class="f">Établissement<input id="g_etab" type="text" autocomplete="off"></label>
+          <label class="f">Année scolaire<input id="g_annee" type="text" autocomplete="off"></label>
+          <label class="f">Professeur<input id="g_prof" type="text" autocomplete="off"></label>
+        </div>
+      </details>
+    </section>
+    <section class="card">
+      <div class="listhead"><h2 style="margin:0">Élèves</h2><span class="count" id="gcount"></span></div>
+      <div id="gstu"></div>
+      <p class="status" id="gstatus" aria-live="polite"></p>
+      <div class="foot">
+        <button type="button" class="primary" id="gsum">Donner les résultats</button>
+        <button type="button" class="blue" id="gword">Enregistrer en Word</button>
+        <button type="button" class="blue" id="gpdf">Enregistrer en PDF</button>
+        <button type="button" class="warn" id="gclear">Effacer ces notes</button>
+      </div>
+    </section>
+  </div>
 
   <p class="note">Barèmes des Niveaux I, II et III. En dessous du minimum du barème, la note est 1. La moyenne pondérée est la moyenne multipliée par 2. Les noms sont fictifs (A, B, C…) et vous pouvez les modifier dans la liste. La liste reste sur cet appareil.</p>
 </main>
@@ -385,6 +426,7 @@ function fillEpreuve() {
   }
   $('epreuve').innerHTML = a.map(function (c) { return '<option value="' + c.k + '">' + c.l + '</option>'; }).join('');
   $('epreuve').value = state.epreuve;
+  gOptions();
 }
 function curEp() { return findEp(state.niveau, state.sexe, state.epreuve); }
 function applyEpreuve() {
@@ -450,8 +492,8 @@ document.querySelectorAll('#sexgrp button').forEach(function (b) {
   b.addEventListener('click', function () { setSex(b.dataset.s); fillEpreuve(); applyEpreuve(); $('perf').value = ''; save(); showCurrent(); });
 });
 $('niveau').addEventListener('change', function () { state.niveau = $('niveau').value; state.classe = state.niveau === 'n3' ? '1' : '0'; refreshAll(); save(); });
-$('classe').addEventListener('change', function () { state.classe = $('classe').value; save(); showCurrent(); });
-$('epreuve').addEventListener('change', function () { state.epreuve = $('epreuve').value; save(); applyEpreuve(); $('perf').value = ''; showCurrent(); });
+$('classe').addEventListener('change', function () { state.classe = $('classe').value; save(); fillEpreuve(); applyEpreuve(); showCurrent(); });
+$('epreuve').addEventListener('change', function () { if (gPick()) return; state.epreuve = $('epreuve').value; save(); applyEpreuve(); $('perf').value = ''; showCurrent(); });
 $('perf').addEventListener('input', showCurrent);
 $('label').addEventListener('input', function () { state.label = $('label').value; save(); });
 
@@ -516,6 +558,445 @@ $('doWord').addEventListener('click', function () {
 });
 $('doPdf').addEventListener('click', function () {
   deliver(pdfBytes(state.list, state.label.trim()), fileName('pdf'), 'application/pdf');
+});
+
+/*GRILLES 6e/5e*/
+/* ---- Lecture d'une liste d'eleves : Word, Excel, texte, CSV ---- */
+var SEXW = {f:'F',fille:'F',feminin:'F','féminin':'F',fem:'F','fém':'F',femme:'F',m:'M',g:'M',garcon:'M','garçon':'M',masculin:'M',masc:'M',homme:'M',h:'M'};
+var HEADW = ['n°','no','num','numero','numéro','nom','noms','prénom','prénoms','prenom','prenoms','sexe','genre','matricule','date','naissance','liste','classe','élèves','eleves','élève','eleve','effectif','observations','obs','de','la','des','du','lieu'];
+function fParseLine(raw) {
+  var s = String(raw).replace(/\u00a0/g, ' ').replace(/[|;,\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  var w = s.split(' ').filter(function (x) { return x && !/\d/.test(x) && !/^[-–—_.:()\/*]+$/.test(x); });
+  if (!w.length) return null;
+  var low = w.map(function (x) { return x.toLowerCase().replace(/[.,:;()]/g, ''); });
+  if (low.some(function (x) { return ['lycée','lycee','collège','college','départemental','departemental','année','annee','scolaire','professeur','prof','établissement','etablissement','épreuve','epreuve'].indexOf(x) >= 0; })) return null;
+  w = w.filter(function (x, j) { return ['oui', 'non', 'redoublant', 'nouveau'].indexOf(low[j]) < 0; });
+  if (!w.length) return null;
+  var allHead = w.every(function (x) { return HEADW.indexOf(x.toLowerCase().replace(/[.,:;()]/g, '')) >= 0; });
+  if (allHead) return null;
+  var si = -1, sx = null, i, k;
+  if (w.length > 1) {
+    for (i = w.length - 1; i >= 0; i--) {
+      k = w[i].toLowerCase().replace(/[.,:;()]/g, '');
+      if (SEXW[k]) { si = i; sx = SEXW[k]; break; }
+    }
+  }
+  var nm = w;
+  if (si >= 0) nm = w.filter(function (x, j) { return j !== si; });
+  if (!sx) {
+    var anyHead = w.some(function (x) { return HEADW.indexOf(x.toLowerCase().replace(/[.,:;()]/g, '')) >= 0 && x.toLowerCase() !== 'de' && x.toLowerCase() !== 'du'; });
+    if (anyHead) return null;
+  }
+  var name = nm.join(' ').trim();
+  if (name.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 2) return null;
+  return { n: name, s: sx };
+}
+async function fInflate(u8) {
+  var st = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(st).arrayBuffer());
+}
+async function fZipGet(buf, wanted) {
+  var u = new Uint8Array(buf), dv = new DataView(buf), n = u.length, e = -1, i;
+  for (i = n - 22; i >= Math.max(0, n - 66000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; } }
+  if (e < 0) throw new Error('zip');
+  var cnt = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true), out = {}, k;
+  for (k = 0; k < cnt; k++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    var meth = dv.getUint16(off + 10, true), csz = dv.getUint32(off + 20, true);
+    var nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lo = dv.getUint32(off + 42, true);
+    var name = new TextDecoder().decode(u.subarray(off + 46, off + 46 + nl));
+    if (wanted(name)) {
+      var lnl = dv.getUint16(lo + 26, true), lel = dv.getUint16(lo + 28, true), ds = lo + 30 + lnl + lel;
+      var data = u.subarray(ds, ds + csz);
+      out[name] = meth === 0 ? data : await fInflate(data);
+    }
+    off += 46 + nl + el + cl;
+  }
+  return out;
+}
+function fDocxLines(xml) {
+  var doc = new DOMParser().parseFromString(xml, 'application/xml'), lines = [];
+  function ptext(p) {
+    var t = '';
+    (function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 1) continue;
+        var ln = c.localName;
+        if (ln === 't') t += c.textContent; else if (ln === 'tab') t += '\t'; else if (ln === 'br' || ln === 'cr') t += ' '; else walk(c);
+      }
+    })(p);
+    return t;
+  }
+  function table(t) {
+    for (var r = t.firstChild; r; r = r.nextSibling) {
+      if (r.nodeType !== 1 || r.localName !== 'tr') continue;
+      var cells = [];
+      for (var c = r.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 1 || c.localName !== 'tc') continue;
+        var parts = [];
+        for (var p = c.firstChild; p; p = p.nextSibling) if (p.nodeType === 1 && p.localName === 'p') parts.push(ptext(p));
+        cells.push(parts.join(' ').trim());
+      }
+      lines.push(cells.join('\t'));
+    }
+  }
+  function block(n) {
+    for (var c = n.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 1) continue;
+      var ln = c.localName;
+      if (ln === 'p') lines.push(ptext(c)); else if (ln === 'tbl') table(c); else if (ln === 'sdt' || ln === 'sdtContent' || ln === 'customXml') block(c);
+    }
+  }
+  var body = doc.getElementsByTagName('w:body')[0] || doc.documentElement;
+  block(body);
+  return lines;
+}
+function fXlsxLines(sheetXml, sharedXml) {
+  var sst = [];
+  if (sharedXml) {
+    var sd = new DOMParser().parseFromString(sharedXml, 'application/xml'), si = sd.getElementsByTagName('si');
+    for (var i = 0; i < si.length; i++) sst.push(Array.prototype.map.call(si[i].getElementsByTagName('t'), function (x) { return x.textContent; }).join(''));
+  }
+  var d = new DOMParser().parseFromString(sheetXml, 'application/xml'), rows = d.getElementsByTagName('row'), lines = [];
+  for (var r = 0; r < rows.length; r++) {
+    var cs = rows[r].getElementsByTagName('c'), cells = [];
+    for (var c = 0; c < cs.length; c++) {
+      var t = cs[c].getAttribute('t'), v = cs[c].getElementsByTagName('v')[0], val = '';
+      if (t === 's' && v) val = sst[parseInt(v.textContent, 10)] || '';
+      else if (t === 'inlineStr') val = Array.prototype.map.call(cs[c].getElementsByTagName('t'), function (x) { return x.textContent; }).join('');
+      else if (v) val = v.textContent;
+      cells.push(val);
+    }
+    lines.push(cells.join('\t'));
+  }
+  return lines;
+}
+function docxFiche(m, rows) {
+  var n = fN(), HEADF = m.head || (n === 1 ? HEAD1 : HEAD3), W = m.W || (n === 1 ? [500, 4300, 700, 2200, 1938] : [500, 2700, 600, 900, 900, 900, 1700, 1438]), LAST = HEADF.length - 1;
+  function para(text, o) {
+    o = o || {};
+    return '<w:p><w:pPr><w:spacing w:before="0" w:after="' + (o.after == null ? 60 : o.after) + '"/><w:jc w:val="' + (o.center ? 'center' : 'left') + '"/></w:pPr>' +
+      '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>' + (o.bold ? '<w:b/>' : '') + '<w:sz w:val="' + (o.size || 22) + '"/></w:rPr><w:t xml:space="preserve">' + xesc(text) + '</w:t></w:r></w:p>';
+  }
+  function cell(text, i, head) {
+    return '<w:tc><w:tcPr><w:tcW w:w="' + W[i] + '" w:type="dxa"/>' + (head ? '<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>' : '') + '<w:vAlign w:val="center"/></w:tcPr>' +
+      para(text, { center: i !== 1, bold: head || i === LAST, size: 18, after: 0 }) + '</w:tc>';
+  }
+  var trs = '<w:tr><w:trPr><w:tblHeader/></w:trPr>' + HEADF.map(function (h, i) { return cell(h, i, true); }).join('') + '</w:tr>';
+  rows.forEach(function (r) { trs += '<w:tr><w:trPr><w:cantSplit/></w:trPr>' + r.map(function (t, i) { return cell(t, i, false); }).join('') + '</w:tr>'; });
+  var b = '<w:top w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:left w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:right w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="808080"/>';
+  var tbl = '<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>' + b + '</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>' +
+    W.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join('') + '</w:tblGrid>' + trs + '</w:tbl>';
+  var line2 = ['Classe : ' + m.classe, m.prof ? 'Professeur : ' + m.prof : '', m.matiere ? 'Matière : ' + m.matiere : ''].filter(Boolean).join('     ');
+  var body = (m.etab ? para(m.etab, { bold: true, size: 20, after: 60 }) : '') +
+    para(m.titre, { bold: true, center: true, size: 26, after: 100 }) +
+    (m.annee ? para('Année scolaire : ' + m.annee, { center: true, after: 60 }) : '') +
+    para(line2, { bold: true, after: 40 }) + para('Épreuve : ' + m.epreuve, { bold: true, after: 140 }) + tbl +
+    '<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1134" w:bottom="1000" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+  var enc = new TextEncoder();
+  var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>';
+  var types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+  var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  return makeZip([
+    { name: '[Content_Types].xml', data: enc.encode(types) },
+    { name: '_rels/.rels', data: enc.encode(rels) },
+    { name: 'word/document.xml', data: enc.encode(doc) }
+  ]);
+}
+function pdfFiche(m, rows) {
+  var n = fN(), HEADF = m.head || (n === 1 ? HEAD1 : HEAD3), PW = 595, PH = 842, M = 40, RH = 17, COLS = m.cols || (n === 1 ? [30, 250, 36, 110, 89] : [24, 168, 26, 46, 46, 46, 86, 73]), CW = 4.9, LAST = COLS.length - 1;
+  var pages = [], first = true, idx = 0;
+  function cut(t, w) { var max = Math.floor((w - 4) / CW); return t.length > max ? t.slice(0, max - 1) + '.' : t; }
+  function rowOps(y, cells, head) {
+    var ops = '', x = M;
+    if (head) ops += '0.85 0.89 0.95 rg ' + M + ' ' + (y - RH) + ' ' + COLS.reduce(function (a, b) { return a + b; }, 0) + ' ' + RH + ' re f 0 g\n';
+    cells.forEach(function (t, i) {
+      ops += '0.5 w 0.5 G ' + x + ' ' + (y - RH) + ' ' + COLS[i] + ' ' + RH + ' re S\n';
+      var txt = cut(t, COLS[i]), tw = txt.length * CW, tx = i === 1 ? x + 4 : x + Math.max(2, (COLS[i] - tw) / 2);
+      ops += 'BT /' + (head || i === LAST ? 'F2' : 'F1') + ' 9 Tf ' + tx.toFixed(1) + ' ' + (y - RH + 5) + ' Td (' + pesc(txt) + ') Tj ET\n';
+      x += COLS[i];
+    });
+    return ops;
+  }
+  while (first || idx < rows.length) {
+    var ops = '', y = PH - M;
+    if (first) {
+      if (m.etab) { ops += 'BT /F2 10 Tf ' + M + ' ' + (y - 10) + ' Td (' + pesc(m.etab) + ') Tj ET\n'; y -= 20; }
+      var tt = m.titre, tw = tt.length * 7.6;
+      ops += 'BT /F2 13 Tf ' + Math.max(M, (PW - tw) / 2).toFixed(1) + ' ' + (y - 12) + ' Td (' + pesc(tt) + ') Tj ET\n'; y -= 26;
+      if (m.annee) { ops += 'BT /F1 10 Tf ' + ((PW - ('Annee scolaire : ' + m.annee).length * 5) / 2).toFixed(1) + ' ' + (y - 10) + ' Td (' + pesc('Année scolaire : ' + m.annee) + ') Tj ET\n'; y -= 18; }
+      var l2 = ['Classe : ' + m.classe, m.prof ? 'Professeur : ' + m.prof : '', m.matiere ? 'Matière : ' + m.matiere : ''].filter(Boolean).join('      ');
+      ops += 'BT /F2 10 Tf ' + M + ' ' + (y - 10) + ' Td (' + pesc(l2) + ') Tj ET\n'; y -= 16;
+      ops += 'BT /F2 10 Tf ' + M + ' ' + (y - 10) + ' Td (' + pesc('Épreuve : ' + m.epreuve) + ') Tj ET\n'; y -= 22;
+      first = false;
+    }
+    ops += rowOps(y, HEADF, true); y -= RH;
+    while (idx < rows.length && y - RH >= M) { ops += rowOps(y, rows[idx], false); y -= RH; idx++; }
+    pages.push(ops);
+    if (idx >= rows.length) break;
+  }
+  var objs = [], n = 0;
+  function add(s) { objs.push(s); return ++n; }
+  add('<< /Type /Catalog /Pages 2 0 R >>');
+  add('PAGES');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  var kids = [];
+  pages.forEach(function (ops) {
+    var cid = n + 2;
+    kids.push(add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + cid + ' 0 R >>'));
+    add('<< /Length ' + ops.length + ' >>\nstream\n' + ops + 'endstream');
+  });
+  objs[1] = '<< /Type /Pages /Kids [' + kids.map(function (k) { return k + ' 0 R'; }).join(' ') + '] /Count ' + kids.length + ' >>';
+  var out = '%PDF-1.4\n', offs = [];
+  objs.forEach(function (o, i) { offs.push(out.length); out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  var xr = out.length;
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n';
+  offs.forEach(function (o) { out += ('0000000000' + o).slice(-10) + ' 00000 n \n'; });
+  out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF';
+  var b = new Uint8Array(out.length);
+  for (var i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;
+  return b;
+}
+var GLC = [['Tenue et placement', 8], ['Lancer final (exécution)', 7], ['Rattrapage', 3], ['Précision (zone cible)', 2]];
+function gSaut(k, t, court, susp) { return { k: k, t: t, court: court, c: [['Course d\'élan', 5], ['Impulsion', 5], [susp, 4], ['Réception', 4], ['Performance', 2]] }; }
+var GA = {
+  lancers: { t: 'Multi-lancers', un: 'lancers', choix: 2, blocs: [{ k: 'p', t: 'Lancer par poussée', court: 'Poussée', c: GLC }, { k: 'e', t: 'Lancer à bras enroulé', court: 'Enroulé', c: GLC }, { k: 'c', t: 'Lancer à bras cassé', court: 'Cassé', c: GLC }] },
+  sauts: { t: 'Multi-sauts', un: 'sauts', choix: 3, blocs: [gSaut('s1', 'Saut en longueur', 'Long.', 'Suspension'), gSaut('s2', 'Triple saut', 'Triple', 'Suspension (ordre des bonds)'), gSaut('s3', 'Saut en hauteur', 'Haut.', 'Suspension (franchissement)')] },
+  bonds: { t: 'Multi-bonds', un: 'bonds', choix: 1, blocs: [{ k: 'b', t: 'Exécuter 4 ou 5 bonds', court: 'Bonds', c: [['Élan (si possible)', 4], ['Cloche-pied (le talon doit toucher la fesse)', 4], ['Foulées bondissantes (amples)', 4], ['Respect de l\'ordre et du nombre de bonds', 4], ['Réception à la fin (souple et équilibrée)', 2], ['Performance (distance des 4 ou 5 bonds)', 2]] }] }
+};
+function gListe(cls) { return [GA.lancers, +cls.classe === 0 ? GA.sauts : GA.bonds]; }
+function gAct() { return state.niveau !== 'n1' || G.act === null ? null : gListe({ classe: state.classe })[G.act] || null; }
+function gNb() { var a = gAct(); if (a.choix === 1) return 1; var P = G.perfs[gKey()] || {}; return P.n === 2 || P.n === 3 ? P.n : a.choix; }
+function gFmt(x) { return x === null ? '-' : String(Math.round(x * 100) / 100).replace('.', ','); }
+function gData(i) { var P = G.perfs[gKey()] || {}; return P[i] || {}; }
+function gSum(d, b) {
+  var v = d[b.k] || [], s = 0;
+  for (var i = 0; i < b.c.length; i++) { if (v[i] === undefined || v[i] === '') return null; s += +v[i]; }
+  return s;
+}
+function gStarted(d, b) { return (d[b.k] || []).some(function (x) { return x !== undefined && x !== ''; }); }
+function gRes(i) {
+  var a = gAct(), d = gData(i), need = gNb();
+  var tot = a.blocs.map(function (b) { return gSum(d, b); });
+  var half = a.blocs.some(function (b, k) { return tot[k] === null && gStarted(d, b); });
+  var done = tot.filter(function (x) { return x !== null; });
+  var moy = (!d.st && !half && done.length === need) ? done.reduce(function (s, x) { return s + x; }, 0) / need : null;
+  return { tot: tot, done: done.length, need: need, half: half, moy: moy, pond: moy === null ? null : moy * 2, st: d.st || '' };
+}
+function gLine(i) {
+  var r = gRes(i), a = gAct();
+  if (r.st) return r.st;
+  if (r.moy !== null) return 'Moy. ' + gFmt(r.moy) + ' /20 · Pondérée ' + gFmt(r.pond) + ' /40';
+  if (!r.done && !r.half) return 'Pas encore noté';
+  if (r.done > r.need) return r.done + ' ' + a.un + ' notés pour un choix de ' + r.need + ' : choisissez ' + r.done + ' ou effacez-en un';
+  return 'À compléter (' + r.done + ' sur ' + r.need + ')';
+}
+function gRender(cls) {
+  var host = $('gstu'), a = gAct();
+  $('gcount').textContent = cls.eleves.length + ' élèves';
+  if (a.choix > 1) {
+    var lab = document.createElement('label'); lab.className = 'grow';
+    var sp = document.createElement('span'); sp.textContent = 'Nombre de ' + a.un + ' à noter';
+    var sel = document.createElement('select'); sel.id = 'gnb';
+    [2, 3].forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+    sel.value = String(gNb());
+    sel.addEventListener('change', function () {
+      var key = gKey(); if (!G.perfs[key]) G.perfs[key] = {};
+      G.perfs[key].n = +sel.value; gSave(); gDraw();
+    });
+    lab.appendChild(sp); lab.appendChild(sel); host.appendChild(lab);
+  }
+  var info = document.createElement('p'); info.className = 'hint';
+  info.textContent = 'Touchez un élève, puis une composante. Moyenne = ' + (a.choix > 1 ? 'total des ' + a.un + ' notés ÷ ' + gNb() : 'total des points') + '. Pondérée = moyenne × 2.';
+  host.appendChild(info);
+  cls.eleves.forEach(function (e, i) {
+    var el = document.createElement('details'); el.className = 'stu gstu'; el.dataset.i = i;
+    var sm = document.createElement('summary');
+    var nm = document.createElement('b'); nm.textContent = (i + 1) + '. ' + e[0];
+    var rs = document.createElement('span'); rs.className = 'grs'; rs.textContent = gLine(i);
+    sm.appendChild(nm); sm.appendChild(rs); el.appendChild(sm);
+    el.addEventListener('toggle', function () { if (el.open && !el.dataset.built) gBuild(el, i); });
+    host.appendChild(el);
+  });
+}
+function gSelect(parent, label, opts, val, i, set, after) {
+  var row = document.createElement('label'); row.className = 'grow';
+  var s = document.createElement('span'); s.textContent = label;
+  var sel = document.createElement('select');
+  opts.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+  sel.value = val;
+  sel.addEventListener('change', function () {
+    var key = gKey();
+    if (!G.perfs[key]) G.perfs[key] = {};
+    if (!G.perfs[key][i]) G.perfs[key][i] = {};
+    set(G.perfs[key][i], sel.value); gSave(); after();
+  });
+  row.appendChild(s); row.appendChild(sel); parent.appendChild(row);
+}
+function gBuild(el, i) {
+  el.dataset.built = '1';
+  var d = gData(i), a = gAct(), titres = [];
+  function maj() {
+    el.querySelector('.grs').textContent = gLine(i);
+    var x = gData(i);
+    a.blocs.forEach(function (b, k) {
+      var t = gSum(x, b), txt = t === null ? (gStarted(x, b) ? 'à compléter' : '–') : gFmt(t) + ' /20';
+      titres[k].sm.textContent = b.t + ' : ' + txt;
+      titres[k].st.textContent = 'Sous-total : ' + txt;
+    });
+  }
+  gSelect(el, 'Situation', [['', 'Présent'], ['Absent', 'Absent'], ['Dispensé', 'Dispensé'], ['Malade', 'Malade']], d.st || '', i, function (o, v) { o.st = v; }, maj);
+  a.blocs.forEach(function (b, k) {
+    var box = document.createElement('details'); box.className = 'gbloc';
+    var sm = document.createElement('summary'); box.appendChild(sm);
+    b.c.forEach(function (c, j) {
+      if (j === 0 || j === b.c.length - 1) { var h = document.createElement('h3'); h.className = 'gh'; h.textContent = j === 0 ? 'Processus' : 'Performance'; box.appendChild(h); }
+      var opts = [['', '–']];
+      for (var x = 0; x <= c[1]; x += 0.5) opts.push([String(x), String(x).replace('.', ',')]);
+      gSelect(box, c[0] + ' /' + c[1], opts, (d[b.k] || [])[j] || '', i, function (o, v) { if (!o[b.k]) o[b.k] = []; o[b.k][j] = v; }, maj);
+    });
+    var st = document.createElement('p'); st.className = 'gtot'; box.appendChild(st);
+    if (a.choix === 1) box.open = true;
+    titres.push({ sm: sm, st: st }); el.appendChild(box);
+  });
+  maj();
+  var nx = el.nextElementSibling;
+  if (nx && nx.classList.contains('gstu')) {
+    var bt = document.createElement('button'); bt.type = 'button'; bt.className = 'primary'; bt.textContent = 'Élève suivant ▶';
+    bt.style.cssText = 'margin-top:.8rem;width:100%';
+    bt.addEventListener('click', function () { el.open = false; nx.open = true; nx.scrollIntoView({ block: 'start' }); });
+    el.appendChild(bt);
+  }
+}
+function gSummary() {
+  var cls = gCls(), full = 0, away = 0;
+  cls.eleves.forEach(function (e, i) {
+    var r = gRes(i); if (r.st) away++; else if (r.moy !== null) full++;
+    var el = $('gstu').querySelector('.gstu[data-i="' + i + '"]'); if (el) el.querySelector('.grs').textContent = gLine(i);
+  });
+  var st = $('gstatus'); st.className = 'status good';
+  st.textContent = full + ' élève(s) noté(s), ' + (cls.eleves.length - full - away) + ' à compléter, ' + away + ' absent(s) ou dispensé(s).';
+}
+function gExport(kind) {
+  var cls = gCls(), a = gAct(), en = G.entete, bonds = a.choix === 1;
+  var rows = cls.eleves.map(function (e, i) {
+    var r = gRes(i), l = [String(i + 1), e[0]];
+    if (r.st) l.push('-', '-');
+    else if (bonds) {
+      var v = gData(i).b || [], perf = r.tot[0] === null ? null : +v[v.length - 1];
+      l.push(gFmt(r.tot[0] === null ? null : r.tot[0] - perf), gFmt(perf));
+    } else r.tot.forEach(function (x) { l.push(gFmt(x)); });
+    if (r.st && !bonds) l.push('-');
+    l.push(r.st || gFmt(r.moy), gFmt(r.pond));
+    return l;
+  });
+  var label = a.t + (bonds ? '' : ' (' + gNb() + ' ' + a.un + ')');
+  var m = { etab: en.etab, titre: en.titre || 'RELEVÉ DES NOTES', annee: en.annee, classe: cls.nom, prof: en.prof, matiere: en.matiere, epreuve: label,
+    head: bonds ? ['N°', 'Nom et prénom(s)', 'Processus /18', 'Perf. /2', 'Moy. /20', 'Pond. /40'] : ['N°', 'Nom et prénom(s)'].concat(a.blocs.map(function (b) { return b.court; }), ['Moy. /20', 'Pond. /40']),
+    W: bonds ? [500, 4238, 1400, 1100, 1100, 1300] : [500, 3938, 950, 950, 950, 1100, 1250],
+    cols: bonds ? [24, 221, 80, 60, 60, 70] : [24, 209, 54, 54, 54, 54, 66] };
+  var name = ('Grille ' + cls.nom + ' ' + a.t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^0-9A-Za-z _.-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (kind === 'doc') deliver(docxFiche(m, rows), name + '.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  else deliver(pdfFiche(m, rows), name + '.pdf', 'application/pdf');
+}
+
+
+function fN() { return 1; }
+var KG = 'eps-grilles-v1';
+var G = { lists: [], perfs: {}, cur: {}, act: null, entete: { etab: '', annee: '', prof: '', matiere: 'EPS', titre: 'RELEVÉ DES NOTES' } };
+try {
+  var gs = JSON.parse(localStorage.getItem(KG) || 'null');
+  if (gs && Array.isArray(gs.lists)) { G.lists = gs.lists; G.perfs = gs.perfs || {}; G.cur = gs.cur || {}; G.act = gs.act === 0 || gs.act === 1 ? gs.act : null; for (var gk in gs.entete || {}) G.entete[gk] = gs.entete[gk]; }
+} catch (e) {}
+function gSave() { try { localStorage.setItem(KG, JSON.stringify(G)); } catch (e) { toast('Mémoire pleine : enregistrez en Word', 4000); } }
+function gMine() { return G.lists.filter(function (l) { return l.cl === state.classe; }); }
+function gCls() {
+  var a = gMine(), l = a.filter(function (x) { return x.id === G.cur[state.classe]; })[0] || a[0];
+  return l ? { id: l.id, nom: l.nom, classe: l.cl, eleves: l.eleves } : null;
+}
+function gKey() { var c = gCls(); return c ? c.id + '|' + G.act : ''; }
+function gDraw() {
+  var cls = gCls();
+  $('gcls').innerHTML = gMine().map(function (l) { return '<option value="' + l.id + '">' + xesc(l.nom) + ' (' + l.eleves.length + ')</option>'; }).join('');
+  if (cls) $('gcls').value = cls.id;
+  $('gstu').innerHTML = ''; $('gstatus').textContent = ''; $('gcount').textContent = '';
+  ['gsum', 'gword', 'gpdf', 'gclear', 'gdel'].forEach(function (i) { $(i).disabled = !cls; });
+  if (!cls) { $('gstu').innerHTML = '<div class="empty">Aucune liste pour cette classe. Importez votre fichier Word ci-dessus.</div>'; return; }
+  gRender(cls);
+}
+function gShow() {
+  var on = !!gAct();
+  $('gpanel').hidden = !on;
+  ['form', 'epinfo', 'status', 'sexgrp'].forEach(function (i) { $(i).style.display = on ? 'none' : ''; });
+  document.querySelector('.results').style.display = on ? 'none' : '';
+  document.querySelector('[aria-labelledby="h-liste"]').style.display = on ? 'none' : '';
+  if (on) gDraw();
+}
+function gOptions() {
+  if (state.niveau === 'n1') {
+    gListe({ classe: state.classe }).forEach(function (a, j) {
+      var o = document.createElement('option'); o.value = 'g' + j; o.textContent = '★ Grille : ' + a.t; $('epreuve').appendChild(o);
+    });
+    if (G.act !== null) $('epreuve').value = 'g' + G.act;
+  }
+  gShow();
+}
+function gPick() {
+  var v = $('epreuve').value;
+  G.act = v === 'g0' ? 0 : v === 'g1' ? 1 : null; gSave(); gShow();
+  return G.act !== null;
+}
+$('gcls').addEventListener('change', function () { G.cur[state.classe] = $('gcls').value; gSave(); gDraw(); });
+$('gimport').addEventListener('click', function () { $('gfile').click(); });
+$('gpastebtn').addEventListener('click', function () { $('gpaste').hidden = !$('gpaste').hidden; });
+$('gfile').addEventListener('change', async function () {
+  var file = $('gfile').files && $('gfile').files[0]; if (!file) return;
+  var ext = file.name.split('.').pop().toLowerCase(), lines = [], z;
+  try {
+    var buf = await file.arrayBuffer();
+    if (ext === 'docx' || ext === 'docm') {
+      z = await fZipGet(buf, function (n) { return n === 'word/document.xml'; });
+      lines = fDocxLines(new TextDecoder('utf-8').decode(z['word/document.xml']));
+    } else if (ext === 'xlsx' || ext === 'xlsm') {
+      z = await fZipGet(buf, function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/.test(n) || n === 'xl/sharedStrings.xml'; });
+      var sh = Object.keys(z).filter(function (n) { return n.indexOf('worksheets') > 0; }).sort();
+      lines = fXlsxLines(new TextDecoder('utf-8').decode(z[sh[0]]), z['xl/sharedStrings.xml'] ? new TextDecoder('utf-8').decode(z['xl/sharedStrings.xml']) : '');
+    } else if (ext === 'txt' || ext === 'csv') {
+      lines = new TextDecoder('utf-8').decode(buf).split(/\r?\n/);
+    } else throw new Error('type');
+  } catch (e) { toast('Fichier non lu. Prenez un fichier Word (.docx) ou Excel (.xlsx), pas un PDF.', 6000); $('gfile').value = ''; return; }
+  $('gfile').value = '';
+  var names = lines.map(function (l) { var r = fParseLine(l); return r ? r.n : ''; }).filter(Boolean);
+  if (!names.length) { toast('Aucun nom trouvé. Collez les noms à la main.', 5000); $('gpaste').hidden = false; return; }
+  $('gnom').value = file.name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim();
+  $('gtxt').value = names.join('\n'); $('gpaste').hidden = false; $('gpaste').scrollIntoView({ block: 'start' });
+  toast(names.length + ' élèves lus. Vérifiez, puis touchez « Ajouter cette liste ».', 6000);
+});
+$('gadd').addEventListener('click', function () {
+  var nom = $('gnom').value.trim(); if (!nom) { toast('Écrivez le nom de la classe'); return; }
+  var el = $('gtxt').value.split(/\r?\n/).map(function (l) { var r = l.trim() ? fParseLine(l) : null; return r ? [r.n] : null; }).filter(Boolean);
+  if (!el.length) { toast('Aucun élève lu'); return; }
+  var old = gMine().filter(function (l) { return l.nom === nom; })[0], id = old ? old.id : 'g' + Date.now().toString(36);
+  if (old) {
+    if (JSON.stringify(old.eleves) !== JSON.stringify(el)) { delete G.perfs[id + '|0']; delete G.perfs[id + '|1']; }
+    old.eleves = el;
+  } else G.lists.push({ id: id, nom: nom, cl: state.classe, eleves: el });
+  G.cur[state.classe] = id; gSave(); $('gtxt').value = ''; $('gpaste').hidden = true; gDraw(); toast(el.length + ' élèves ajoutés');
+});
+['etab', 'annee', 'prof'].forEach(function (k) {
+  $('g_' + k).value = G.entete[k] || '';
+  $('g_' + k).addEventListener('input', function () { G.entete[k] = $('g_' + k).value; gSave(); });
+});
+$('gsum').addEventListener('click', gSummary);
+$('gword').addEventListener('click', function () { gExport('doc'); });
+$('gpdf').addEventListener('click', function () { gExport('pdf'); });
+twoTap($('gclear'), 'Confirmer : effacer', function () { delete G.perfs[gKey()]; gSave(); gDraw(); toast('Notes effacées'); });
+twoTap($('gdel'), 'Confirmer : supprimer', function () {
+  var c = gCls(); if (!c) return;
+  G.lists = G.lists.filter(function (l) { return l.id !== c.id; }); delete G.perfs[c.id + '|0']; delete G.perfs[c.id + '|1'];
+  gSave(); gDraw(); toast('Liste supprimée');
 });
 
 load();
