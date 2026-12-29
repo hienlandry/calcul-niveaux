@@ -773,7 +773,7 @@ function gFmt(x) { return x === null ? '-' : String(Math.round(x * 100) / 100).r
 function gData(i) { var P = G.perfs[gKey()] || {}; return P[i] || {}; }
 function gSum(d, b) {
   var v = d[b.k] || [], s = 0;
-  for (var i = 0; i < b.c.length; i++) { if (v[i] === undefined || v[i] === '') return null; s += +v[i]; }
+  for (var i = 0; i < b.c.length; i++) { if (v[i] === undefined || v[i] === '' || +v[i] % 1 !== 0 || +v[i] < 1) return null; s += +v[i]; }
   return s;
 }
 function gStarted(d, b) { return (d[b.k] || []).some(function (x) { return x !== undefined && x !== ''; }); }
@@ -854,7 +854,7 @@ function gBuild(el, i) {
     b.c.forEach(function (c, j) {
       if (j === 0 || j === b.c.length - 1) { var h = document.createElement('h3'); h.className = 'gh'; h.textContent = j === 0 ? 'Processus' : 'Performance'; box.appendChild(h); }
       var opts = [['', '–']];
-      for (var x = 0; x <= c[1]; x += 0.5) opts.push([String(x), String(x).replace('.', ',')]);
+      for (var x = 1; x <= c[1]; x++) opts.push([String(x), String(x)]);
       gSelect(box, c[0] + ' /' + c[1], opts, (d[b.k] || [])[j] || '', i, function (o, v) { if (!o[b.k]) o[b.k] = []; o[b.k][j] = v; }, maj);
     });
     var st = document.createElement('p'); st.className = 'gtot'; box.appendChild(st);
